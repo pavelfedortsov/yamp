@@ -1,4 +1,8 @@
-# YAMP · Яндекс Музыка в стиле Winamp
+# YAMP · Лёгкий плеер для Яндекс Музыки в стиле Winamp
+
+**48,4 МиБ против 500,1 МиБ у официального клиента.** YAMP занимает примерно в **10 раз меньше места**. Интерфейс написан на Rust с Rune UI, музыку воспроизводит системный AVFoundation, а шесть визуализаций рисует Metal. Всё это без Electron и встроенного браузера.
+
+<sub>Сравнили размер файлов внутри двух пакетов .app на одном Mac, без кэша и пользовательских данных. YAMP 0.1.0 — для Apple Silicon, Яндекс Музыка 5.133.2 — универсальная сборка для Apple Silicon и Intel. Расход оперативной памяти и нагрузку на процессор не измеряли.</sub>
 
 **Помните, как залипали на прыгающие столбики Winamp?** Теперь они танцуют под «Мою волну». Включите любимый трек, нажмите `E`, чтобы убрать плейлист, и `F`, чтобы развернуть визуализацию. Клавиша `V` меняет картинку в такт тому же треку.
 
@@ -9,7 +13,7 @@
   <img src="screenshots/orbit.png" width="370" alt="Кольцевой спектр Orbit">
 </p>
 
-> **English:** A native Yandex Music player for Apple Silicon Macs, inspired by Winamp 2.91. Six music-reactive Metal visualizers, personal radio and a collapsible playlist. Built with Rust and Rune UI. [Download & release notes](https://github.com/pavelfedortsov/yamp/releases/latest).
+> **English:** A lightweight, Winamp-inspired Yandex Music player for Apple Silicon. Just **48.4 MiB** for the app, including six Metal visualizers, personal radio and a collapsible playlist. Built with Rust and Rune UI, without Electron. [Download & release notes](https://github.com/pavelfedortsov/yamp/releases/latest).
 
 **YAMP** — компактный нативный десктоп-плеер в стиле **Winamp 2.91 Base Skin**: сине-серый хром, чёрный LCD, семисегментные часы, металлические кнопки транспорта и шесть музыкальных визуализаций. Написан на **Rust** с интерфейсом на **Rune UI** ([anomalyco/rune](https://github.com/anomalyco/rune)) и использует неофициальный клиент Яндекс Музыки **[yamu](https://github.com/okhsunrog/yamu)**.
 

@@ -59,6 +59,8 @@ pub struct State {
     pub spectrum_pixels: Pixels,
     pub effect: Effect,
     pub expanded: bool,
+    // Mirror native transitions (including the green window button) for keyboard routing.
+    pub fullscreen: std::cell::Cell<bool>,
     pub playlist_collapsed: bool,
     window_size: std::cell::Cell<(f32, f32)>,
     applied_compact_height: Option<f32>,
@@ -127,6 +129,7 @@ impl State {
             spectrum_pixels: Pixels::new(),
             effect: Effect::default(),
             expanded: false,
+            fullscreen: std::cell::Cell::new(false),
             playlist_collapsed: false,
             window_size: std::cell::Cell::new((WIDTH, HEIGHT)),
             applied_compact_height: None,
@@ -229,7 +232,21 @@ impl State {
         self.save_prefs();
     }
 
+    pub fn set_fullscreen(&mut self, tx: &mut Tx, enabled: bool) {
+        tx.instant();
+        tx.blur();
+        self.account_menu = false;
+        if enabled && self.playlist_collapsed {
+            tx.set_window_size_limits(Some((WIDTH, 312.0)), None);
+        }
+        tx.set_full_screen(enabled);
+    }
+
     pub fn remember_window_size(&self, (width, height): (f32, f32)) {
+        // The first windowed frame during Space exit can still be display-sized.
+        if self.playlist_collapsed && self.applied_compact_height != Some(height) {
+            return;
+        }
         // Never replace the user's full height with the height of the folded deck.
         let full = if !self.playlist_collapsed && height >= HEIGHT {
             height
@@ -240,6 +257,14 @@ impl State {
     }
 
     pub fn sync_window_size(&mut self, tx: &mut Tx) {
+        if self.fullscreen.get() {
+            // AppKit also honours the folded height cap in a native fullscreen Space.
+            // Clear it for green-button entry, then reapply it on return.
+            if self.applied_compact_height.take().is_some() {
+                tx.set_window_size_limits(Some((WIDTH, 312.0)), None);
+            }
+            return;
+        }
         // 266 pt deck + desktop margins (12), gap (6) and playlist title frame (28).
         let compact = self.playlist_collapsed.then_some(if self.expanded { 440.0 } else { 312.0 });
         if self.applied_compact_height == compact {

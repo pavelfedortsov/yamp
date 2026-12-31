@@ -41,8 +41,18 @@ fn on_key(s: &mut State, event: &KeyEvent, tx: &mut Tx) -> bool {
     // Global shortcuts only when no modifier is held; typing in the search field never reaches
     // this hook for keys the field consumes.
     if !event.mods.cmd && !event.mods.ctrl && !event.mods.alt {
+        let fullscreen = s.fullscreen.get();
+        if fullscreen && matches!(event.key, Key::Escape) {
+            s.set_fullscreen(tx, false);
+            return true;
+        }
         if let Key::Text(text) = &event.key {
             match text.as_str() {
+                "f" | "F" if event.mods.shift || fullscreen => {
+                    s.set_fullscreen(tx, !fullscreen);
+                    return true;
+                }
+                "e" | "E" | "1" | "2" | "3" | "/" | "l" | "L" if fullscreen => return true,
                 "/" => {
                     s.set_tab(Tab::Search);
                     s.sync_window_size(tx);
@@ -243,6 +253,39 @@ mod tests {
             rt.frame(DT);
         }
         assert_eq!(rt.state.repeat, start);
+    }
+
+    #[test]
+    fn fullscreen_keeps_transport_and_restores_folded_deck() {
+        let mut rt = demo_runtime();
+        rt.click("playlist-toggle");
+        rt.frame(DT);
+        rt.click("fx-expand");
+        rt.frame(DT);
+        let mut shortcut = KeyEvent::from(Key::Text("F".into()));
+        shortcut.mods.shift = true;
+        rt.key(shortcut);
+        rt.frame(DT);
+        assert!(rt.take_full_screen_request().is_some());
+        rt.set_full_screen(true);
+        rt.frame(DT);
+        assert!(rt.find("fullscreen-spectrum").is_some());
+        assert!(rt.find("deck").is_none());
+        assert!(rt.find("playlist-toggle").is_none());
+        rt.key(KeyEvent::from(Key::Text("v".into())));
+        rt.frame(DT);
+        assert_eq!(rt.state.effect, visualizer::Effect::Aurora);
+        rt.key(KeyEvent::from(Key::Text(" ".into())));
+        rt.frame(DT);
+        assert!(!rt.state.is_playing());
+        rt.key(KeyEvent::from(Key::Escape));
+        rt.frame(DT);
+        assert!(rt.take_full_screen_request().is_some());
+        rt.set_full_screen(false);
+        rt.frame(DT);
+        assert!(rt.state.expanded && rt.state.playlist_collapsed);
+        assert!(rt.find("deck").is_some());
+        assert!(rt.find("playlist-toggle").is_some());
     }
 
     #[test]

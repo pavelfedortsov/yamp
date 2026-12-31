@@ -34,12 +34,22 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     // Keep single-key Winamp shortcuts working after mouse clicks: toolbar buttons stay
     // keyboard-reachable (Tab/AT), but pointer presses never park focus on them.
     cx.keyboard_focus_only();
-    s.remember_window_size(cx.window_size());
+    s.fullscreen.set(cx.is_full_screen());
     let p = pal();
+    let display = visualizer::display(s, &p, cx.shader_status(&visualizer::SHADER));
+    if s.fullscreen.get() {
+        return display
+            .key("fullscreen-spectrum")
+            .w_full().h_full()
+            .role("button").label("Exit fullscreen (Esc)")
+            .focusable(true)
+            .on_press(|s: &mut State, tx: &mut Tx| s.set_fullscreen(tx, false));
+    }
+    s.remember_window_size(cx.window_size());
     // Leading space occupied by the native macOS traffic lights drawn inside our title strip
     // (0 in full screen, on other platforms, or in tests without a custom titlebar).
     let traffic_inset = cx.titlebar_inset();
-    let spectrum = visualizer::display(s, &p, cx.shader_status(&visualizer::SHADER))
+    let spectrum = display
         .key("spectrum")
         .role("button")
         .label(format!("Visualization: {}. Next effect", s.effect.name()))
@@ -818,7 +828,7 @@ fn effect_controls(s: &State, p: &Pal) -> El {
     let display = sunken(
         row().key("fx-name").role("button")
             .label(format!("Effect: {name}. Next effect (V)"))
-            .help("Next effect (V) · Previous (Shift+V) · Resize (F)")
+            .help("Next (V) · Previous (Shift+V) · Resize (F) · Fullscreen (Shift+F)")
             .focusable(true).cursor(Cursor::Pointer)
             .size(78.0, 24.0).gap(6.0).center()
             .on_press(|s: &mut State| s.cycle_effect(false)),

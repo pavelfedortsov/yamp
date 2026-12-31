@@ -545,7 +545,7 @@ mod tests {
         assert!(saved.shuffle);
         assert_eq!(saved.repeat, RepeatMode::One);
         assert_eq!(saved.tab, Tab::Liked);
-        assert_eq!(saved.effect, visualizer::Effect::Ridges);
+        assert_eq!(saved.effect, visualizer::Effect::Noel);
         assert!(saved.expanded);
         assert!(saved.playlist_collapsed);
         assert!(saved.muted);

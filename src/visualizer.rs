@@ -24,11 +24,12 @@ pub enum Effect {
     Orbit,
     Scope,
     Ridges,
+    Noel,
 }
 
 impl Effect {
-    pub const ALL: [Self; 6] =
-        [Self::Classic, Self::Aurora, Self::Prism, Self::Orbit, Self::Scope, Self::Ridges];
+    pub const ALL: [Self; 7] =
+        [Self::Classic, Self::Aurora, Self::Prism, Self::Orbit, Self::Scope, Self::Ridges, Self::Noel];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -38,6 +39,7 @@ impl Effect {
             Self::Orbit => "orbit",
             Self::Scope => "scope",
             Self::Ridges => "ridges",
+            Self::Noel => "noel",
         }
     }
 

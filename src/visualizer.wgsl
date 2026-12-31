@@ -178,6 +178,113 @@ fn ridges(uv: vec2<f32>, t: f32, bass: f32, energy: f32) -> vec3<f32> {
     return c;
 }
 
+// Polar spark trails: only the nearest ray in each shell needs shading.
+fn fireworks(p: vec2<f32>, clock: f32, power: f32, tint: vec3<f32>, px: f32) -> vec3<f32> {
+    let age = fract(clock);
+    let q = p - vec2<f32>(0.0, age * age * 0.21);
+    let r = length(q);
+    let sector = (atan2(q.y, q.x + 0.00001) + 3.141593) * 4.456338;
+    let seed = hash(vec2<f32>(floor(sector), floor(clock)));
+    let radius = (0.18 + 0.17 * seed) * (1.0 - exp(-4.2 * age));
+    let trail = radius - r;
+    let width = max(px, 0.003);
+    let dist = length(vec2<f32>((fract(sector) - 0.5) * r * 0.2244, min(trail, 0.0)));
+    let spark = exp(-dist / width) * exp(-max(trail, 0.0) * 15.0);
+    let glitter = 0.72 + 0.28 * sin(seed * 71.0 + r * 193.0 - age * 17.0);
+    return (tint * (spark * glitter * 2.5 + 0.26 * exp(-r * 7.0))
+        + vec3<f32>(0.9) * spark * exp(-abs(trail) * 105.0))
+        * (0.24 + 1.65 * power) * smoothstep(0.0, 0.1, age) * (1.0 - smoothstep(0.47, 1.0, age));
+}
+
+fn noel(uv: vec2<f32>, t: f32, bass: f32, energy: f32) -> vec3<f32> {
+    let p = (uv - vec2<f32>(0.5, 0.0)) * u_rune.size / u_rune.size.y;
+    let px = 1.0 / u_rune.pixel_size.y;
+    let gold = vec3<f32>(1.0, 0.63, 0.17);
+    let ice = vec3<f32>(0.54, 0.86, 1.0);
+    var c = mix(vec3<f32>(0.017, 0.027, 0.12), vec3<f32>(0.19, 0.48, 0.69), p.y * p.y);
+    c += ice * stars(uv * u_rune.size, t);
+    // Repeat across extra-wide LCDs, with independent colours and offsets.
+    let cell = floor(p.x);
+    let side = fract(p.x) - 0.5;
+    let clock = t * 0.48 + 0.39 + cell * 0.31;
+    let center = vec2<f32>(0.18 * (hash(vec2<f32>(cell, floor(clock))) - 0.5), 0.32);
+    let hue = mix(vec3<f32>(1.0, 0.15, 0.31), gold, fract(cell * 0.5) * 2.0);
+    c += fireworks(vec2<f32>(side, p.y) - center, clock, band(fract(cell * 0.43 + 0.3)), hue, px)
+        * (1.0 - smoothstep(0.39, 0.5, abs(side)));
+    let blue = p.x - 0.28;
+    let blue_clock = t * 0.48 + 0.89 + floor(blue) * 0.31;
+    let local = fract(blue) - 0.5;
+    c += fireworks(vec2<f32>(local, p.y - 0.42), blue_clock, energy, ice, px)
+        * (1.0 - smoothstep(0.36, 0.5, abs(local)));
+
+    // Each pine in the foreground is a frequency meter.
+    let snowline = 0.88 + 0.04 * cos(5.0 * p.x) + 0.017 * sin(13.0 * p.x);
+    for (var i = 0; i < 2; i = i + 1) {
+        let z = f32(i);
+        let col = uv.x * (51.0 - 19.0 * z);
+        let id = floor(col);
+        let a = band(id / 31.0);
+        let h = mix(0.16 + 0.25 * hash(vec2<f32>(id, 4.0)), 0.08 + 0.39 * a, z);
+        let y = (p.y - snowline + h) / h;
+        let edge = abs(fract(col) - 0.5) - 0.34 * y - 0.1 * fract(y * 4.0);
+        if (y > 0.0 && edge < 0.0) {
+            c = mix(vec3<f32>(0.12, 0.26, 0.43), vec3<f32>(0.02, 0.09, 0.19), z);
+            c += ice * (1.0 - smoothstep(0.0, 0.07, -edge)) * (0.16 + z * a);
+        }
+        let tip = length(vec2<f32>((fract(col) - 0.5) * u_rune.size.x / (32.0 * u_rune.size.y), y * h));
+        c += z * a * ice * (exp(-tip * 44.0) + exp(-tip * 160.0));
+    }
+    if (p.y > snowline) {
+        c = ice * (0.53 + 0.41 * exp((snowline - p.y) * 35.0));
+        c += gold * exp(-abs(p.x) * 5.0) * (0.22 + 0.32 * energy);
+    }
+
+    // Four overlapping boughs, scalloped snow caps and strings of FFT-driven bulbs.
+    let x = abs(p.x);
+    if (x < 0.036 && p.y > 0.78 && p.y < 0.942) {
+        c = vec3<f32>(0.21, 0.11, 0.09) + gold * 0.16 * (1.0 - x / 0.036);
+    }
+    for (var j = 0; j < 4; j = j + 1) {
+        let k = 3.0 - f32(j);
+        let w = 0.115 + 0.061 * k;
+        let y = (p.y - 0.14 - k * 0.128) / (0.24 + k * 0.047);
+        let u = x / w;
+        let hem = 1.0 - 0.13 * u * u + 0.022 * cos(p.x * 149.0);
+        let d = max(u * 0.88 - y, y - hem);
+        if (d < 0.0) {
+            c = vec3<f32>(0.015, 0.20, 0.20) + vec3<f32>(0.01, 0.29, 0.19) * y;
+            c += ice * (1.0 - smoothstep(0.0, 0.09, -d)) * 0.75;
+        }
+        let last = floor(w * 0.79 / 0.052 + 0.5 * k) - 0.5 * k;
+        let slot = clamp(round(p.x / 0.052 + 0.5 * k) - 0.5 * k, -last, last);
+        let bx = slot * 0.052;
+        let power = band(fract(slot * 0.137 + k * 0.31));
+        let wire = 0.83 - 0.19 * u * u;
+        let bulb = length(vec2<f32>(p.x - bx, (y - wire) * (0.24 + k * 0.047)));
+        let tint = mix(gold, vec3<f32>(1.0, 0.06, 0.17), step(0.5, fract(slot * 0.5 + k * 0.25)));
+        let light = (1.0 - smoothstep(0.012, 0.027, abs(p.x - bx))) * (0.29 + power * 1.36);
+        c += (tint * exp(-bulb * 54.0) * 1.75 + vec3<f32>(0.87) * (1.0 - smoothstep(0.005, 0.014 + px, bulb))) * light;
+    }
+    let star = p - vec2<f32>(0.0, 0.123);
+    let angle = atan2(star.x, -star.y + 0.00001);
+    let ray = abs(fract(angle * 0.795775 + 0.5) - 0.5);
+    let r = length(star);
+    let edge = (0.065 + bass * 0.025) / (1.0 + 3.0 * ray);
+    c += gold * exp(-r * 15.0) * (0.6 + bass * 1.4);
+    c += vec3<f32>(1.0, 0.86, 0.38) * (1.0 - smoothstep(edge, edge + px, r));
+    for (var l = 0; l < 2; l = l + 1) {
+        let z = f32(l);
+        let drift = vec2<f32>(0.05 * sin(t * 0.85 + z * 3.0), -t * (0.10 + z * 0.11));
+        let g = (p + drift) * (10.0 - z * 4.0);
+        let id = floor(g);
+        let seed = hash(id);
+        let offset = vec2<f32>(seed, hash(id + vec2<f32>(7.1))) * 0.74 + vec2<f32>(0.13);
+        let flake = length(fract(g) - offset);
+        c += vec3<f32>(0.88, 0.96, 1.0) * (1.0 - smoothstep(0.008, 0.048 + px * 4.0, flake)) * (0.18 + 0.8 * seed);
+    }
+    return c;
+}
+
 @fragment
 fn fs_main(input: RuneShaderIn) -> @location(0) vec4<f32> {
     let uv = input.uv;
@@ -193,8 +300,10 @@ fn fs_main(input: RuneShaderIn) -> @location(0) vec4<f32> {
         rgb = orbit(uv, fx.y, fx.z, fx.w);
     } else if (fx.x < 4.5) {
         rgb = scope(uv, fx.w);
-    } else {
+    } else if (fx.x < 5.5) {
         rgb = ridges(uv, fx.y, fx.z, fx.w);
+    } else {
+        rgb = noel(uv, fx.y, fx.z, fx.w);
     }
     return rune_from_srgb(vec4<f32>(rgb, 1.0));
 }

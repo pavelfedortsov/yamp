@@ -10,5 +10,9 @@
   {"t": 2.0, "type": "tap", "key": "fx-next"},
   {"t": 2.3, "type": "mark", "name": "scope"},
   {"t": 2.4, "type": "tap", "key": "fx-next"},
-  {"t": 2.7, "type": "mark", "name": "ridges"}
+  {"t": 2.7, "type": "mark", "name": "ridges"},
+  {"t": 2.8, "type": "tap", "key": "fx-next"},
+  {"t": 3.1, "type": "mark", "name": "noel"},
+  {"t": 3.2, "type": "tap", "key": "fx-expand"},
+  {"t": 3.5, "type": "mark", "name": "noel-small"}
 ]

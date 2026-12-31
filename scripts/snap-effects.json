@@ -1,0 +1,14 @@
+[
+  {"t": 0.1, "type": "tap", "key": "fx-expand"},
+  {"t": 0.7, "type": "mark", "name": "classic"},
+  {"t": 0.8, "type": "tap", "key": "fx-next"},
+  {"t": 1.1, "type": "mark", "name": "aurora"},
+  {"t": 1.2, "type": "tap", "key": "fx-next"},
+  {"t": 1.5, "type": "mark", "name": "prism"},
+  {"t": 1.6, "type": "tap", "key": "fx-next"},
+  {"t": 1.9, "type": "mark", "name": "orbit"},
+  {"t": 2.0, "type": "tap", "key": "fx-next"},
+  {"t": 2.3, "type": "mark", "name": "scope"},
+  {"t": 2.4, "type": "tap", "key": "fx-next"},
+  {"t": 2.7, "type": "mark", "name": "ridges"}
+]

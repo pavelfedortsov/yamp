@@ -1,0 +1,23 @@
+# Build output
+/target
+/dist
+*.dmg
+*.zip
+
+# OS / editor
+.DS_Store
+*.log
+/screenshots/tmp
+
+# Never publish captures made with a real Yandex account: they show the profile
+# name and personal recommendations. Regenerate locally if needed.
+/screenshots/live-*
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.mobileprovision
+/profiles/
+/settings.json
+/credentials.json

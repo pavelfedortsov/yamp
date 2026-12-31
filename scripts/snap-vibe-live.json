@@ -1,0 +1,6 @@
+[
+  {"t": 0.2, "type": "mark", "name": "start"},
+  {"t": 3.0, "type": "tap", "key": "tab-vibe"},
+  {"t": 4.0, "type": "tap", "key": "vibe-wave"},
+  {"t": 12.0, "type": "mark", "name": "end"}
+]

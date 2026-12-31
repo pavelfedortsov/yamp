@@ -1,0 +1,8 @@
+[
+  {"t":0.1, "type":"tap", "key":"playlist-toggle"},
+  {"t":0.4, "type":"mark", "name":"folded"},
+  {"t":0.5, "type":"tap", "key":"fx-expand"},
+  {"t":0.8, "type":"mark", "name":"large"},
+  {"t":0.9, "type":"tap", "key":"playlist-toggle"},
+  {"t":1.2, "type":"mark", "name":"restored"}
+]

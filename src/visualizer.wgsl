@@ -1,7 +1,7 @@
 // Rune element shader. params[0] = effect, track seconds, bass, mean level.
 // The auxiliary texture stores linear amplitudes in alpha, independent of colour space.
 fn sample_row(x: f32, row: f32) -> f32 {
-    return rune_tex0(vec2<f32>((x + 0.5) / 128.0, (row + 0.5) / 14.0)).a;
+    return rune_tex0(vec2<f32>((x + 0.5) / 128.0, (row + 0.5) / 22.0)).a;
 }
 
 fn band(x: f32) -> f32 {
@@ -285,6 +285,154 @@ fn noel(uv: vec2<f32>, t: f32, bass: f32, energy: f32) -> vec3<f32> {
     return c;
 }
 
+// Cubic Player inspired displays. Each lane keeps its colour across modes.
+fn lane_color(i: f32) -> vec3<f32> {
+    return 0.59 + 0.41 * cos(vec3<f32>(3.6, 1.5, -0.6) + vec3<f32>(i * 0.73));
+}
+
+fn spin(v: vec3<f32>, a: f32, b: f32) -> vec3<f32> {
+    let x = cos(a) * v.x + sin(a) * v.z;
+    let z = -sin(a) * v.x + cos(a) * v.z;
+    return vec3<f32>(x, cos(b) * v.y - sin(b) * z, sin(b) * v.y + cos(b) * z);
+}
+
+// Würfel was an animation slot. Here the animation is a rotating spectrum cube.
+fn cubic(uv: vec2<f32>, t: f32, bass: f32, energy: f32) -> vec3<f32> {
+    let p = (uv - vec2<f32>(0.5)) * u_rune.size / u_rune.size.y;
+    let px = 1.0 / u_rune.pixel_size.y;
+    let blue = vec3<f32>(0.05, 0.44, 1.0);
+    let pink = vec3<f32>(0.97, 0.12, 0.54);
+    let tint = mix(blue, pink, smoothstep(-0.88, 0.88, p.x));
+    var c = vec3<f32>(0.012, 0.014, 0.061) + tint * exp(-length(p) * 3.6) * (0.45 + energy);
+    c += stars(uv * u_rune.size, t) * vec3<f32>(0.65, 0.88, 1.0);
+    // VGA perspective floor and a bank of meters on the horizon.
+    let x = abs(uv.x - 0.5) * 64.0;
+    let a = band(floor(x) / 31.0);
+    let h = 0.18 - p.y;
+    let tile = abs(fract(vec2<f32>(x, h * 42.0)) - vec2<f32>(0.5));
+    let bar = (1.0 - smoothstep(0.28, 0.46, tile.x)) * (1.0 - smoothstep(0.28, 0.5, tile.y));
+    c += tint * bar * (1.0 - smoothstep(0.0, 0.02, abs(h) - 0.49 * a)) * select(0.18, 0.92, h > 0.0);
+    if (h < 0.0) {
+        let grid = abs(fract(vec2<f32>(p.x * 2.8, 0.88) / (0.06 - h) + vec2<f32>(0.0, t * 1.1)) - vec2<f32>(0.5));
+        c += tint * smoothstep(0.426, 0.5, max(grid.x, grid.y)) * 0.32;
+    }
+    c += tint * exp(-abs(h) * 98.0) * 0.6;
+    // Intersect an orthographic view ray with the cube in object space.
+    let yaw = t * 0.58;
+    let tilt = 0.54 + 0.28 * sin(t * 0.33);
+    let scale = 0.218 + 0.052 * bass;
+    let origin = spin(vec3<f32>(p.x, p.y + 0.025, -1.0), yaw, tilt);
+    let dir = spin(vec3<f32>(0.0, 0.0, 1.0), yaw, tilt);
+    let inv = vec3<f32>(1.0) / select(dir, vec3<f32>(0.00001), abs(dir) < vec3<f32>(0.00001));
+    let near = -origin * inv - abs(inv) * scale;
+    let far = -origin * inv + abs(inv) * scale;
+    let hit = max(near.x, max(near.y, near.z));
+    if (hit < min(far.x, min(far.y, far.z))) {
+        let q = (origin + dir * hit) / scale;
+        var face = q.xy;
+        var light = vec3<f32>(0.12, 0.93, 1.0);
+        if (hit == near.x) {
+            face = q.zy;
+            light = vec3<f32>(1.0, 0.24, 0.58);
+        } else if (hit == near.y) {
+            face = q.xz;
+            light = vec3<f32>(1.0, 0.72, 0.23);
+        }
+        let cells = (face + vec2<f32>(1.0)) * select(6.0, 3.0, u_rune.size.y < 80.0);
+        let f = abs(fract(cells) - vec2<f32>(0.5));
+        let edge = 1.0 - max(abs(face.x), abs(face.y));
+        let level = band(0.5 + 0.5 * (face.x - (fract(cells.x) - 0.5) / select(6.0, 3.0, u_rune.size.y < 80.0)));
+        let power = smoothstep(0.0, 0.1, level - 0.5 + 0.5 * face.y);
+        let led = 1.0 - smoothstep(0.32, 0.46, max(f.x, f.y));
+        c = light * (0.075 + led * (0.12 + power * 0.82) + 0.38 * exp(-edge * 9.0));
+        c += vec3<f32>(0.8) * (1.0 - smoothstep(0.008, 0.025 + px / scale, edge));
+    }
+    return c;
+}
+
+// Eight persistent peak lanes above a seven-octave keyboard.
+fn note_dots(uv: vec2<f32>) -> vec3<f32> {
+    let key = uv.x * 84.0;
+    let note = floor(key) - 12.0 * floor(key / 12.0);
+    let black = note == 1.0 || note == 3.0 || note == 6.0 || note == 8.0 || note == 10.0;
+    let grid = vec3<f32>(0.12, 0.19, 0.35);
+    let y = uv.y * 9.0;
+    if (y >= 8.0) {
+        var ivory = vec3<f32>(0.64, 0.74, 0.85) * (1.0 - (y - 8.0) * 0.43);
+        if (black && y < 8.63) { ivory = vec3<f32>(0.042, 0.067, 0.135); }
+        for (var j = 0; j < 8; j = j + 1) {
+            let k = f32(j);
+            let pos = floor(sample_row(32.0 + k * 2.0, 0.0) * 84.0);
+            let amp = sample_row(33.0 + k * 2.0, 0.0);
+            if (pos == floor(key) && amp > 0.0) { ivory = lane_color(k) * (0.65 + amp); }
+        }
+        return ivory * (0.38 + 0.62 * smoothstep(0.0, 0.15, fract(key)));
+    }
+    let lane = floor(y);
+    let color = lane_color(lane);
+    let octave = fract(key / 12.0);
+    var c = vec3<f32>(0.016, 0.03, 0.085) + grid * select(0.17, 0.0, black);
+    c += grid * (0.52 * step(octave, 0.015) + 0.37 * step(fract(y), 0.052));
+    c += color * 0.14 * exp(-abs(fract(y) - 0.5) * 12.0);
+    let ratio = u_rune.size.x / u_rune.size.y;
+    for (var i = 0; i < 12; i = i + 1) {
+        let age = 11.0 - f32(i);
+        let pos = (floor(sample_row(32.0 + lane * 2.0, age) * 84.0) + 0.5) / 84.0;
+        let amp = sample_row(33.0 + lane * 2.0, age);
+        let q = vec2<f32>((uv.x - pos) * 9.0 * ratio, fract(y) - 0.5);
+        let r = length(q);
+        let radius = (0.13 + 0.29 * amp) * exp(-age * 0.085);
+        let spec = exp(-length(q + vec2<f32>(0.11, 0.12)) * 9.0);
+        let ball = color * (1.2 - 0.56 * q.y - r * 0.65) + vec3<f32>(spec);
+        let fade = exp(-0.24 * age) * smoothstep(0.02, 0.2, amp);
+        c += color * exp(-r * 3.0) * fade * 0.42;
+        c = mix(c, ball, fade * (1.0 - smoothstep(radius - 0.06, radius + 0.04, r)));
+    }
+    return c;
+}
+
+// Low to high, left to right. Compact LCD uses a single strip.
+fn channel_bank(uv: vec2<f32>, polar: bool) -> vec3<f32> {
+    let cols = select(4.0, 8.0, u_rune.size.x > u_rune.size.y * 4.0);
+    let dims = vec2<f32>(cols, 8.0 / cols);
+    let id = floor(uv * dims);
+    let lane = id.x + id.y * cols;
+    let cell = fract(uv * dims);
+    let size = u_rune.size / dims;
+    let p = (cell - vec2<f32>(0.5)) * size / min(size.x, size.y);
+    let ink = lane_color(lane);
+    let pixel = max(dims.x / u_rune.pixel_size.x, dims.y / u_rune.pixel_size.y);
+    let grid = abs(fract(p * 8.0 + vec2<f32>(0.5)) - vec2<f32>(0.5));
+    let lines = 1.0 - smoothstep(0.0, max(0.023, pixel * 6.0), min(grid.x, grid.y));
+    let rim = min(min(cell.x, 1.0-cell.x), min(cell.y, 1.0-cell.y));
+    var c = vec3<f32>(0.009, 0.019, 0.054) + ink * (0.036 + 0.078 * lines);
+    c += ink * 0.37 * (1.0 - smoothstep(0.0, pixel, abs(rim - 0.025)));
+    // Measure transverse distance in screen pixels so steep segments stay connected.
+    var distance = 100.0;
+    if (polar) {
+        let r = length(p);
+        let angle = atan2(p.y, p.x + 0.00001) / 6.283185 + 0.5;
+        c += ink * 0.23 * (1.0 - smoothstep(0.0, pixel, abs(r - 0.42)));
+        for (var i = 0; i < 2; i = i + 1) {
+            let offset = 64.0 + f32(i) * 32.0;
+            let mag = sample_row(offset + min(angle * 32.0, 31.0), 14.0 + lane);
+            let start = sample_row(offset, 14.0 + lane);
+            let radius = mix(mag, start, smoothstep(0.91, 1.0, angle)) * 0.44;
+            let d = r - radius;
+            distance = min(distance, abs(d) / max(pixel, fwidth(d)));
+        }
+    } else {
+        let wave = mix(0.5, sample_row(clamp((cell.x - 0.04) / 0.92, 0.0, 1.0) * 63.0, 14.0 + lane), u_rune.params[1].x);
+        let d = p.y - (wave - 0.5) * 0.88;
+        distance = abs(d) / max(pixel, fwidth(d));
+    }
+    let width = max(1.0, 0.0026 / pixel);
+    let trace = 1.0 - smoothstep(width * 0.26, width * 1.26, distance);
+    c += (ink * (0.83 * trace + 0.6 * exp(-distance * max(pixel * 34.0, 0.13))) + vec3<f32>(0.38 * trace))
+        * smoothstep(0.026, 0.049, rim);
+    return c;
+}
+
 @fragment
 fn fs_main(input: RuneShaderIn) -> @location(0) vec4<f32> {
     let uv = input.uv;
@@ -302,6 +450,14 @@ fn fs_main(input: RuneShaderIn) -> @location(0) vec4<f32> {
         rgb = scope(uv, fx.w);
     } else if (fx.x < 5.5) {
         rgb = ridges(uv, fx.y, fx.z, fx.w);
+    } else if (fx.x < 6.5) {
+        rgb = cubic(uv, fx.y, fx.z, fx.w);
+    } else if (fx.x < 7.5) {
+        rgb = note_dots(uv);
+    } else if (fx.x < 8.5) {
+        rgb = channel_bank(uv, false);
+    } else if (fx.x < 9.5) {
+        rgb = channel_bank(uv, true);
     } else {
         rgb = noel(uv, fx.y, fx.z, fx.w);
     }

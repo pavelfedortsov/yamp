@@ -332,6 +332,20 @@ mod tests {
     }
 
     #[test]
+    fn q_cycles_cubic_modes_in_fullscreen() {
+        use visualizer::Effect::*;
+        let mut rt = demo_runtime();
+        rt.set_full_screen(true);
+        rt.frame(DT);
+        for mode in [Cubic, Dots, Tracker, Phase, Cubic] {
+            rt.key(KeyEvent::from(Key::Text("q".into())));
+            rt.frame(DT);
+            assert_eq!(rt.state.effect, mode);
+            assert!(rt.find("fullscreen-spectrum").is_some());
+        }
+    }
+
+    #[test]
     fn player_drives_spectrum_texture_even_when_muted_and_seeking_on_pause() {
         use crate::worker::{AudioReady, Event};
         use std::time::{Duration, Instant};
@@ -373,6 +387,21 @@ mod tests {
         rt.state.seek_to(1.5);
         wait_for_band(&mut rt, 24..32);
         assert_eq!(rt.state.play_state, model::PlayStatus::Paused);
+        // Changing modes on pause must upload the new traces at the same timestamp.
+        rt.state.effect = visualizer::Effect::Tracker;
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            rt.frame(DT);
+            let (_, _, rgba) = rt.state.spectrum_pixels.to_rgba().unwrap();
+            let rows = rgba.as_chunks::<{ analyzer::WAVE_POINTS * 4 }>().0;
+            if rows[analyzer::HISTORY + 2..].iter().any(|row| {
+                row[analyzer::TRACE * 4..].as_chunks::<4>().0.iter().any(|p| p[3] > 64)
+            }) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "no tracker signal on pause");
+            std::thread::sleep(Duration::from_millis(5));
+        }
         rt.state.stop();
         assert!(visualizer::frame(&rt.state).bands[0].iter().all(|v| *v == 0.0));
         drop(rt);

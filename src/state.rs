@@ -575,13 +575,14 @@ impl State {
             if matches!(self.play_state, PlayStatus::Playing | PlayStatus::Paused) {
                 let position = self.position();
                 if let Some(analyzer) = &mut self.analyzer {
-                    let before = analyzer.frame.as_ref().map(|f| f.time);
+                    let stamp = |f: &crate::analyzer::Frame| (f.time, f.traces.is_some());
+                    let before = analyzer.frame.as_ref().map(stamp);
                     let failed = analyzer.failed;
-                    if analyzer.update(position) && self.play_state == PlayStatus::Paused {
+                    if analyzer.update(position, self.effect.needs_traces()) && self.play_state == PlayStatus::Paused {
                         tx.wake_after(Duration::from_millis(33));
                     }
                     changed |= failed != analyzer.failed;
-                    if before != analyzer.frame.as_ref().map(|f| f.time) {
+                    if before != analyzer.frame.as_ref().map(stamp) {
                         if let Some(frame) = &analyzer.frame {
                             visualizer::upload(&self.spectrum_pixels, frame);
                         }
@@ -1595,6 +1596,13 @@ impl State {
                 "s" | "S" => self.toggle_shuffle(),
                 "r" | "R" => self.cycle_repeat(),
                 "v" | "V" => self.cycle_effect(event.mods.shift),
+                "q" | "Q" => {
+                    self.effect = match self.effect {
+                        Effect::Cubic | Effect::Dots | Effect::Tracker => self.effect.step(false),
+                        _ => Effect::Cubic,
+                    };
+                    self.save_prefs();
+                }
                 "f" | "F" => self.toggle_expanded(),
                 "e" | "E" => self.toggle_playlist(),
                 "=" | "+" => self.adjust_volume(0.05),

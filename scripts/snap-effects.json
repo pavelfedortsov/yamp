@@ -12,7 +12,15 @@
   {"t": 2.4, "type": "tap", "key": "fx-next"},
   {"t": 2.7, "type": "mark", "name": "ridges"},
   {"t": 2.8, "type": "tap", "key": "fx-next"},
-  {"t": 3.1, "type": "mark", "name": "noel"},
-  {"t": 3.2, "type": "tap", "key": "fx-expand"},
-  {"t": 3.5, "type": "mark", "name": "noel-small"}
+  {"t": 3.1, "type": "mark", "name": "cubic"},
+  {"t": 3.2, "type": "tap", "key": "fx-next"},
+  {"t": 3.5, "type": "mark", "name": "dots"},
+  {"t": 3.6, "type": "tap", "key": "fx-next"},
+  {"t": 3.9, "type": "mark", "name": "tracker"},
+  {"t": 4.0, "type": "tap", "key": "fx-next"},
+  {"t": 4.3, "type": "mark", "name": "phase"},
+  {"t": 4.4, "type": "tap", "key": "fx-next"},
+  {"t": 4.7, "type": "mark", "name": "noel"},
+  {"t": 4.8, "type": "tap", "key": "fx-expand"},
+  {"t": 5.1, "type": "mark", "name": "noel-small"}
 ]

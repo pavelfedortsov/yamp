@@ -23,6 +23,11 @@ use crate::theme::VIS_COLS;
 const FFT_SIZE: usize = 4096;
 pub const WAVE_POINTS: usize = 128;
 pub const HISTORY: usize = 12;
+pub const LANES: usize = 8;
+pub const TRACE: usize = WAVE_POINTS / 2;
+
+/// Real and quadrature components of two cycles per frequency range.
+pub type Traces = [[Complex32; TRACE]; LANES];
 
 #[derive(Clone, Debug)]
 pub struct Frame {
@@ -31,6 +36,9 @@ pub struct Frame {
     pub bands: [[f32; VIS_COLS]; HISTORY],
     pub peaks: [f32; VIS_COLS],
     pub wave: [f32; WAVE_POINTS],
+    pub traces: Option<Arc<Traces>>,
+    /// Pitch on the keyboard and intensity, by display lane. Newest row first.
+    pub dots: [[[f32; 2]; LANES]; HISTORY],
 }
 
 impl Default for Frame {
@@ -40,14 +48,16 @@ impl Default for Frame {
             bands: [[0.0; VIS_COLS]; HISTORY],
             peaks: [0.0; VIS_COLS],
             wave: [0.0; WAVE_POINTS],
+            traces: None,
+            dots: [[[0.0; 2]; LANES]; HISTORY],
         }
     }
 }
 
 pub struct Analyzer {
-    request: SyncSender<f64>,
+    request: SyncSender<(f64, bool)>,
     results: Receiver<Frame>,
-    requested: Option<f64>,
+    requested: Option<(f64, bool)>,
     pub frame: Option<Frame>,
     pub failed: bool,
 }
@@ -60,9 +70,9 @@ impl Analyzer {
         let _ = std::thread::Builder::new().name("yamp-spectrum".into()).spawn(move || {
             let Some(mut audio) = AudioWindow::open(path) else { return };
             let mut fft = Spectrum::new(audio.rate);
-            while let Ok(time) = times.recv() {
+            while let Ok((time, traces)) = times.recv() {
                 let Some(samples) = audio.at(time) else { break };
-                if frames.send(fft.analyze(time, samples)).is_err() {
+                if frames.send(fft.analyze(time, samples, traces)).is_err() {
                     break;
                 }
             }
@@ -72,7 +82,7 @@ impl Analyzer {
 
     /// Non-blocking, with at most one buffered request and one buffered response.
     /// Return true while waiting so even a seek on pause gets a final redraw.
-    pub fn update(&mut self, time: f64) -> bool {
+    pub fn update(&mut self, time: f64, traces: bool) -> bool {
         if self.failed {
             return false;
         }
@@ -88,11 +98,14 @@ impl Analyzer {
         if self.frame.as_ref().is_some_and(|f| (time - f.time).abs() > 0.18) {
             self.frame = None;
         }
-        if self.requested.is_none_or(|t| (time - t).abs() > 0.008) && self.request.try_send(time).is_ok()
+        if self.requested.is_none_or(|(t, extra)| (time - t).abs() > 0.008 || (traces && !extra))
+            && self.request.try_send((time, traces)).is_ok()
         {
-            self.requested = Some(time);
+            self.requested = Some((time, traces));
         }
-        self.frame.as_ref().is_none_or(|f| (f.time - time).abs() > 0.008)
+        self.frame
+            .as_ref()
+            .is_none_or(|f| (f.time - time).abs() > 0.008 || (traces && f.traces.is_none()))
     }
 }
 
@@ -202,6 +215,9 @@ impl AudioWindow {
 
 struct Spectrum {
     fft: Arc<dyn Fft<f32>>,
+    inverse: Arc<dyn Fft<f32>>,
+    filtered: Vec<Complex32>,
+    bin_hz: f32,
     window: Vec<f32>,
     bins: Vec<Complex32>,
     scratch: Vec<Complex32>,
@@ -211,7 +227,9 @@ struct Spectrum {
 
 impl Spectrum {
     fn new(rate: u32) -> Self {
-        let fft = FftPlanner::new().plan_fft_forward(FFT_SIZE);
+        let mut planner = FftPlanner::new();
+        let fft = planner.plan_fft_forward(FFT_SIZE);
+        let inverse = planner.plan_fft_inverse(FFT_SIZE);
         // Logarithmic from 35 Hz to 16 kHz, with at least one bin per band.
         let max_hz = (rate as f32 * 0.5).min(16000.0);
         let mut edge = 0;
@@ -221,7 +239,13 @@ impl Spectrum {
             edge
         });
         Self {
-            scratch: vec![Complex32::default(); fft.get_inplace_scratch_len()],
+            scratch: vec![
+                Complex32::default();
+                fft.get_inplace_scratch_len().max(inverse.get_inplace_scratch_len())
+            ],
+            inverse,
+            filtered: vec![Complex32::default(); FFT_SIZE],
+            bin_hz: rate as f32 / FFT_SIZE as f32,
             fft,
             window: (0..FFT_SIZE)
                 .map(|i| (std::f32::consts::PI * i as f32 / FFT_SIZE as f32).sin().powi(2))
@@ -232,7 +256,39 @@ impl Spectrum {
         }
     }
 
-    fn analyze(&mut self, time: f64, samples: &[f32]) -> Frame {
+    fn traces(&mut self) -> Traces {
+        std::array::from_fn(|lane| {
+            let first = self.edges[lane * 4];
+            let end = self.edges[lane * 4 + 4];
+            let peak = (first..end)
+                .max_by(|&a, &b| self.bins[a].norm_sqr().total_cmp(&self.bins[b].norm_sqr()))
+                .unwrap();
+            // Retaining positive frequencies only gives the analytic signal.
+            self.filtered.fill(Complex32::default());
+            self.filtered[first..end].copy_from_slice(&self.bins[first..end]);
+            self.inverse.process_with_scratch(&mut self.filtered, &mut self.scratch);
+            let period = FFT_SIZE as f32 / peak.max(3) as f32;
+            let center = FFT_SIZE / 2;
+            let phase = self.filtered[center].arg() / std::f32::consts::TAU;
+            let mut max_amp = 0.0_f32;
+            let mut points: [Complex32; TRACE] = std::array::from_fn(|i| {
+                let at = center as f32 + (i as f32 * 2.0 / TRACE as f32 - 1.0 - phase) * period;
+                let index = (at as usize).min(FFT_SIZE - 2);
+                let z = (self.filtered[index] * (1.0 - at.fract())
+                    + self.filtered[index + 1] * at.fract())
+                    * (2.0 / FFT_SIZE as f32);
+                max_amp = max_amp.max(z.norm());
+                z
+            });
+            let gain = ((max_amp.max(1e-6).log10() + 3.0) / 2.4).clamp(0.0, 1.0) / max_amp.max(1e-6);
+            for z in &mut points {
+                *z *= gain;
+            }
+            points
+        })
+    }
+
+    fn analyze(&mut self, time: f64, samples: &[f32], traces: bool) -> Frame {
         for ((bin, &x), &hann) in self.bins.iter_mut().zip(samples).zip(&self.window) {
             *bin = Complex32::new(x * hann, 0.0);
         }
@@ -241,11 +297,28 @@ impl Spectrum {
         if !(0.0..0.18).contains(&dt) {
             self.frame = Frame::default();
         }
+        let extra = traces.then(|| Arc::new(self.traces()));
         let frame = &mut self.frame;
+        frame.traces = extra;
         frame.time = time;
-        frame.bands.rotate_right(1);
+        let previous = frame.dots[0];
+        if dt != 0.0 {
+            frame.bands.rotate_right(1);
+            frame.dots.rotate_right(1);
+        }
+        let mut candidates = [[0.0_f32; 2]; VIS_COLS];
         for (i, range) in self.edges.windows(2).enumerate() {
-            let energy: f32 = self.bins[range[0]..range[1]].iter().map(|b| b.norm_sqr()).sum();
+            let mut energy = 0.0;
+            let mut bin = range[0];
+            let mut power = 0.0;
+            for j in range[0]..range[1] {
+                let value = self.bins[j].norm_sqr();
+                energy += value;
+                if value > power {
+                    bin = j;
+                    power = value;
+                }
+            }
             // Hann power compensation and a mild high-frequency lift for the display only.
             let rms = (energy * (16.0 / 3.0)).sqrt() / FFT_SIZE as f32;
             let db = 20.0 * rms.max(1e-6).log10() + 10.0 * i as f32 / VIS_COLS as f32;
@@ -253,6 +326,33 @@ impl Spectrum {
             let elapsed = dt.clamp(0.008, 0.18);
             frame.bands[0][i] = level.max(frame.bands[1][i] - elapsed * 2.8);
             frame.peaks[i] = level.max(frame.peaks[i] - elapsed * 0.62);
+            // One local maximum per band, on a C1..B7 logarithmic keyboard.
+            let left = self.bins[bin - 1].norm_sqr();
+            let right = self.bins[bin + 1].norm_sqr();
+            if level > 0.05 && power > left && power >= right {
+                // Parabolic interpolation helps distinguish adjacent bass notes.
+                let correction = 0.5 * (right - left) / ((power - left) + (power - right));
+                let key = 45.0 + 12.0 * ((bin as f32 + correction) * self.bin_hz / 440.0).log2();
+                if (0.0..84.0).contains(&key) {
+                    candidates[i] = [(key.round().min(83.0) + 0.5) / 84.0, level];
+                }
+            }
+        }
+        candidates.sort_unstable_by(|a, b| b[1].total_cmp(&a[1]));
+        // Keep nearby peaks on the same row as their loudness changes.
+        frame.dots[0] = [[0.0; 2]; LANES];
+        for &dot in candidates.iter().take(LANES).filter(|d| d[1] > 0.05) {
+            let lane = (0..LANES)
+                .filter(|&j| frame.dots[0][j][1] == 0.0)
+                .min_by_key(|&j| {
+                    if previous[j][1] > 0.0 {
+                        ((previous[j][0] - dot[0]).abs() * 84.0).round() as u32
+                    } else {
+                        4
+                    }
+                })
+                .unwrap();
+            frame.dots[0][lane] = dot;
         }
         // Trigger the scope on a rising zero crossing near the centre of the FFT window.
         let start = (1024..2048).find(|&i| samples[i - 1] <= 0.0 && samples[i] > 0.0).unwrap_or(1536);
@@ -281,21 +381,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn tracker_separates_ranges_and_dots_follow_spectral_peaks() {
+        let mut fft = Spectrum::new(RATE);
+        for lane in 0..LANES {
+            let bin = (fft.edges[4 * lane] + fft.edges[4 * lane + 4]) / 2;
+            let samples: Vec<_> = (0..FFT_SIZE).map(|i| tone(bin as f32 * fft.bin_hz, i)).collect();
+            let frame = fft.analyze(lane as f64, &samples, true);
+            for (i, wave) in frame.traces.unwrap().iter().enumerate() {
+                let peak = wave.iter().map(|z| z.norm()).fold(0.0, f32::max);
+                assert_eq!(peak > 0.1, i == lane, "input {lane}, output {i}: {peak}");
+            }
+        }
+        let a4: Vec<_> = (0..FFT_SIZE).map(|i| tone(440.0, i)).collect();
+        let a = fft.analyze(8.0, &a4, false);
+        assert!(a.traces.is_none());
+        assert_eq!((a.dots[0][0][0] * 84.0).floor(), 45.0);
+        assert!(a.dots[0][0][1] > 0.7);
+        let quiet = [0.0; FFT_SIZE];
+        let b = fft.analyze(8.03, &quiet, true);
+        assert_eq!(b.dots[1], a.dots[0]);
+        assert!(b.traces.unwrap().iter().flatten().all(|z| z.norm() == 0.0));
+        assert_eq!(fft.analyze(0.0, &quiet, false).dots, Frame::default().dots);
+    }
+
+    #[test]
     fn reports_silence_low_and_high_tones_and_decaying_peaks() {
         let mut fft = Spectrum::new(RATE);
         let quiet = [0.0; FFT_SIZE];
-        let silent = fft.analyze(0.0, &quiet);
+        let silent = fft.analyze(0.0, &quiet, true);
         assert_eq!(silent.bands[0], [0.0; VIS_COLS]);
         assert_eq!(silent.wave, [0.0; WAVE_POINTS]);
 
         for (start, hz, region) in [(0.5, 86.0, 0..8), (1.0, 6000.0, 24..32)] {
             let samples: Vec<_> = (0..FFT_SIZE).map(|i| tone(hz, i)).collect();
-            let f = fft.analyze(start, &samples);
+            let f = fft.analyze(start, &samples, true);
             let i = loudest(&f);
             assert!(region.contains(&i), "{hz} Hz peaked in band {i}");
             assert!(f.bands[0][i] > 0.7);
             assert!(f.bands[1].iter().all(|v| *v == 0.0), "seek clears history");
-            let decay = fft.analyze(start + 0.033, &quiet);
+            let decay = fft.analyze(start + 0.033, &quiet, false);
             assert_eq!(decay.bands[1], f.bands[0]);
             assert!(decay.peaks[i] > decay.bands[0][i] && decay.peaks[i] < f.bands[0][i]);
         }
@@ -326,7 +450,7 @@ pub(crate) mod tests {
         let path = tone_file("analysis");
         let analyzer = Analyzer::start(path.clone());
         for time in [0.0, 0.033, 0.066, 1.65, 1.99, 0.0, 0.42] {
-            analyzer.request.send(time).unwrap();
+            analyzer.request.send((time, true)).unwrap();
             let frame = analyzer.results.recv_timeout(Duration::from_secs(3)).unwrap();
             assert_eq!(frame.time, time);
             assert_eq!(loudest(&frame) < 8, time < 1.0);
@@ -352,7 +476,7 @@ pub(crate) mod tests {
             let mut fft = Spectrum::new(audio.rate);
             let mut loudest = 0.0_f32;
             for time in [0.0, 0.1, 0.2, 5.2, 3.1, 3.13, 3.16, 0.0] {
-                let frame = fft.analyze(time, audio.at(time).expect("decode and seek"));
+                let frame = fft.analyze(time, audio.at(time).expect("decode and seek"), true);
                 for v in frame.bands[0] {
                     assert!((0.0..=1.0).contains(&v));
                     loudest = loudest.max(v);

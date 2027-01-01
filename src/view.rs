@@ -828,7 +828,7 @@ fn effect_controls(s: &State, p: &Pal) -> El {
     let display = sunken(
         row().key("fx-name").role("button")
             .label(format!("Effect: {name}. Next effect (V)"))
-            .help("Next (V) · Previous (Shift+V) · Resize (F) · Fullscreen (Shift+F)")
+            .help("Next (V) · Previous (Shift+V) · Cubic (Q) · Fullscreen (Shift+F)")
             .focusable(true).cursor(Cursor::Pointer)
             .size(78.0, 24.0).gap(6.0).center()
             .on_press(|s: &mut State| s.cycle_effect(false)),

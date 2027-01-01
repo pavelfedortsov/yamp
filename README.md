@@ -2,7 +2,7 @@
 
 **В нашем замере в простое YAMP использовал в 8,8 раза меньше оперативной памяти и в 6,4 раза меньше процессорного времени, чем официальный клиент Яндекс Музыки.** [Результаты и методика](#память-и-cpu)
 
-Плеер написан на Rust без Electron. Весь интерфейс — от кнопок и строк плейлиста до семи музыкальных визуализаций — рисуется на **GPU через Metal**. Звук воспроизводит AVFoundation, а спектр рассчитывается на CPU в отдельном потоке.
+Плеер написан на Rust без Electron. Весь интерфейс — от кнопок и строк плейлиста до 11 музыкальных визуализаций — рисуется на **GPU через Metal**. Звук воспроизводит AVFoundation, а спектр рассчитывается на CPU в отдельном потоке.
 
 **Помните, как залипали на прыгающие столбики Winamp?** Теперь они танцуют под «Мою волну». Включите любимый трек и нажмите `Shift+F` — на экране останется только визуализация. Клавиша `V` переключает эффекты.
 
@@ -13,7 +13,7 @@
   <img src="screenshots/orbit.png" width="370" alt="Кольцевой спектр Orbit">
 </p>
 
-> **English:** A lightweight, Winamp-inspired Yandex Music player for Apple Silicon. Metal renders the entire UI on the GPU, from playlist rows to seven music-reactive visualizers. Built with Rust and Rune UI, without Electron. [Download & release notes](https://github.com/pavelfedortsov/yamp/releases/latest).
+> **English:** A lightweight, Winamp-inspired Yandex Music player for Apple Silicon. Metal renders the entire UI on the GPU, from playlist rows to 11 music-reactive visualizers. Built with Rust and Rune UI, without Electron. [Download & release notes](https://github.com/pavelfedortsov/yamp/releases/latest).
 
 YAMP использует [Rune UI](https://github.com/anomalyco/rune) и неофициальный клиент Яндекс Музыки [yamu](https://github.com/okhsunrog/yamu).
 
@@ -41,7 +41,13 @@ Apple M3, macOS 26.6.2. Запускали приложения по очере�
 
 `V` и `Shift+V` переключают эффекты, `F` разворачивает дисплей на ширину плеера.
 
-**На весь экран:** нажмите зелёную кнопку окна macOS или `Shift+F`. Работают все семь эффектов, пауза (`Space`), переключение треков (`N` / `P`), громкость (`↑` / `↓`) и перемотка (`←` / `→`). Клик или `Esc` возвращает плеер с прежним размером дисплея и состоянием плейлиста.
+**На весь экран:** нажмите зелёную кнопку окна macOS или `Shift+F`. Работают все эффекты, пауза (`Space`), переключение треков (`N` / `P`), громкость (`↑` / `↓`) и перемотка (`←` / `→`). Клик или `Esc` возвращает плеер с прежним размером дисплея и состоянием плейлиста.
+
+**Помните Cubic Player для DOS?** Нажмите `Q`, чтобы включить вращающийся куб. Следующие нажатия переключают четыре режима: `CUBIC` → `DOTS` → `TRACKER` → `PHASE`.
+
+![Четыре визуализации по мотивам Cubic Player](screenshots/cubic.png)
+
+Скриншоты плеера в полном разрешении: [CUBIC](screenshots/cubic-player.png) · [DOTS](screenshots/dots-player.png) · [TRACKER](screenshots/tracker-player.png) · [PHASE](screenshots/phase-player.png)
 
 ![Шесть режимов FX в развёрнутом виде](screenshots/effects.png)
 
@@ -49,7 +55,7 @@ Apple M3, macOS 26.6.2. Запускали приложения по очере�
 
 ![NOEL — салют над заснеженным лесом](screenshots/noel.png)
 
-[Оформление и все семь режимов FX](docs/appearance.md)
+[Оформление и все 11 режимов FX](docs/appearance.md)
 
 ## Скриншоты
 
@@ -174,6 +180,7 @@ cargo run -- --demo
 | Shuffle | `SHUFFLE` | `S` |
 | Repeat `OFF/ALL/ONE` | `REPEAT` | `R` |
 | Следующий / предыдущий эффект | клик по дисплею, `FX` или стрелкам рядом с ним | `V` / `Shift+V` |
+| Переключение между четырьмя режимами Cubic Player | | `Q` |
 | Развернуть / свернуть визуализацию | кнопка с уголками справа от `FX` | `F`, `Esc` — свернуть |
 | Визуализация на весь экран | зелёная кнопка окна macOS, клик по визуализации для выхода | `Shift+F`, `Esc` — выйти |
 | Свернуть / развернуть плейлист | `−` / `+` справа в заголовке `YAMP PLAYLIST` | `E` |
@@ -206,7 +213,7 @@ cargo run -- --scene vibe --snap screenshots/vibe.png --scale 2 --chrome
 cargo run -- --scene vibe-station --snap screenshots/vibe-station.png --scale 2 --chrome
 cargo run -- --scene vibe-guest --snap screenshots/vibe-guest.png --scale 2 --chrome
 
-# Эффекты на всю ширину: classic, aurora, prism, orbit, scope, ridges, noel
+# Эффекты на всю ширину: classic, aurora, prism, orbit, scope, ridges, cubic, dots, tracker, phase, noel
 cargo run -- --scene demo --snap screenshots/orbit.png --script scripts/snap-effects.json --at mark:orbit --scale 2 --chrome
 
 # Тесты UI, анализатора, настроек и транспорта (без сети)
@@ -245,7 +252,7 @@ src/
   settings.rs  сохранение и восстановление настроек плеера и визуализации
   analyzer.rs  фоновое декодирование, FFT, осциллограмма и история спектра
   visualizer.rs    режимы FX, входные данные шейдера и демо-сигнал
-  visualizer.wgsl  семь эффектов для GPU
+  visualizer.wgsl  11 эффектов для GPU
   graphics.rs  векторные иконки, резервный LED-спектр, процедурные обложки для демо
   theme.rs     палитра Base Skin, типографика, геометрия
 assets/fonts/  DSEG7 Classic Bold (SIL OFL 1.1) и текст лицензии

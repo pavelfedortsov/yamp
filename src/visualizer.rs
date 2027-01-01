@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use rune::{Color, El, ElementShader, Pixels, ShaderSpec, ShaderStatus, canvas, el, text};
 
-use crate::analyzer::{Frame, HISTORY, WAVE_POINTS};
+use crate::analyzer::{Frame, HISTORY, LANES, TRACE, WAVE_POINTS};
 use crate::graphics::visualizer_shape;
 use crate::model::PlayStatus;
 use crate::state::State;
@@ -24,12 +24,31 @@ pub enum Effect {
     Orbit,
     Scope,
     Ridges,
+    Cubic,
+    Dots,
+    Tracker,
+    Phase,
     Noel,
 }
 
 impl Effect {
-    pub const ALL: [Self; 7] =
-        [Self::Classic, Self::Aurora, Self::Prism, Self::Orbit, Self::Scope, Self::Ridges, Self::Noel];
+    pub const ALL: [Self; 11] = [
+        Self::Classic,
+        Self::Aurora,
+        Self::Prism,
+        Self::Orbit,
+        Self::Scope,
+        Self::Ridges,
+        Self::Cubic,
+        Self::Dots,
+        Self::Tracker,
+        Self::Phase,
+        Self::Noel,
+    ];
+
+    pub fn needs_traces(self) -> bool {
+        matches!(self, Self::Tracker | Self::Phase)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -39,6 +58,10 @@ impl Effect {
             Self::Orbit => "orbit",
             Self::Scope => "scope",
             Self::Ridges => "ridges",
+            Self::Cubic => "cubic",
+            Self::Dots => "dots",
+            Self::Tracker => "tracker",
+            Self::Phase => "phase",
             Self::Noel => "noel",
         }
     }
@@ -51,7 +74,7 @@ impl Effect {
 }
 
 /// Deterministic input for the offline UI scenes, which have no audio file.
-fn demo(time: f64) -> Frame {
+fn demo(time: f64, effect: Effect) -> Frame {
     let t = time as f32;
     let bands = std::array::from_fn(|row| {
         let t = t - row as f32 * 0.06;
@@ -75,7 +98,26 @@ fn demo(time: f64) -> Frame {
             + 0.16 * (x * 120.0 + t * 4.0).sin()
             + 0.1 * (x * 255.0 - t).sin()
     });
-    Frame { time, bands, peaks, wave }
+    let dots = std::array::from_fn(|row| {
+        std::array::from_fn(|lane| {
+            let k = lane as f32;
+            let age = t - row as f32 * 0.05;
+            let key = 40.0 + 31.0 * (age * (0.9 + k * 0.14) + k * 5.2).sin();
+            [(key.round() + 0.5) / 84.0, 0.6 + 0.32 * (age * 3.0 + k).sin()]
+        })
+    });
+    let traces = effect.needs_traces().then(|| {
+        std::sync::Arc::new(std::array::from_fn(|lane| {
+            std::array::from_fn(|i| {
+                let k = lane as f32;
+                let a = std::f32::consts::TAU * i as f32 / (TRACE / 2) as f32;
+                let r =
+                    0.53 + 0.24 * (a * (2.0 + k % 4.0) + k + t * 1.3).sin() + 0.16 * (a + k + t).cos();
+                rustfft::num_complex::Complex32::from_polar(r, a + 0.36 * (a * 3.0 + t + k).sin())
+            })
+        }))
+    });
+    Frame { time, bands, peaks, wave, dots, traces }
 }
 
 pub fn frame(s: &State) -> Frame {
@@ -86,7 +128,7 @@ pub fn frame(s: &State) -> Frame {
             f.bands[0] = std::array::from_fn(|i| (0.58 - (i as f32 - sweep).abs() * 0.08).max(0.0));
             f
         }
-        PlayStatus::Playing | PlayStatus::Paused if s.demo => demo(s.position()),
+        PlayStatus::Playing | PlayStatus::Paused if s.demo => demo(s.position(), s.effect),
         PlayStatus::Playing | PlayStatus::Paused => {
             s.analyzer.as_ref().and_then(|a| a.frame.clone()).unwrap_or_default()
         }
@@ -95,9 +137,11 @@ pub fn frame(s: &State) -> Frame {
 }
 
 /// Alpha is linear even when Rune uses an sRGB texture atlas. Rows 0..11 are
-/// spectra, 12 holds falling peaks and 13 holds the signed scope samples.
+/// spectra with pitch/level pairs after column 31, 12 holds falling peaks,
+/// 13 the scope, 14..21 the eight waveforms and their analytic envelopes.
 pub fn upload(pixels: &Pixels, frame: &Frame) {
-    let mut rgba = vec![0; WAVE_POINTS * (HISTORY + 2) * 4];
+    const ROWS: usize = HISTORY + 2 + LANES;
+    let mut rgba = vec![0; WAVE_POINTS * ROWS * 4];
     let mut write = |row: usize, col: usize, value: f32| {
         rgba[(row * WAVE_POINTS + col) * 4 + 3] = (value * 255.0).round() as u8;
     };
@@ -109,7 +153,20 @@ pub fn upload(pixels: &Pixels, frame: &Frame) {
     for (i, &v) in frame.wave.iter().enumerate() {
         write(HISTORY + 1, i, 0.5 + v * 0.5);
     }
-    pixels.set(WAVE_POINTS as u32, HISTORY as u32 + 2, rgba);
+    for (row, lanes) in frame.dots.iter().enumerate() {
+        for (i, &v) in lanes.iter().flatten().enumerate() {
+            write(row, VIS_COLS + i, v);
+        }
+    }
+    if let Some(bank) = &frame.traces {
+        for (lane, samples) in bank.iter().enumerate() {
+            for (i, z) in samples.iter().enumerate() {
+                write(HISTORY + 2 + lane, i, 0.5 + z.re * 0.5);
+                write(HISTORY + 2 + lane, TRACE + i, z.norm());
+            }
+        }
+    }
+    pixels.set(WAVE_POINTS as u32, ROWS as u32, rgba);
 }
 
 pub fn display(s: &State, p: &Pal, status: ShaderStatus) -> El {
@@ -142,6 +199,7 @@ pub fn display(s: &State, p: &Pal, status: ShaderStatus) -> El {
         };
         let shader = ElementShader::new(&*SHADER)
             .uniform_vec4([effect as u8 as f32, f.time as f32, bass, energy])
+            .uniform_vec4([if f.traces.is_some() { 1.0 } else { 0.0 }, 0.0, 0.0, 0.0])
             .texture(&pixels);
         screen = screen.shader(shader);
     }

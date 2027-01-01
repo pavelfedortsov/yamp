@@ -275,6 +275,11 @@ mod tests {
         rt.key(KeyEvent::from(Key::Text("v".into())));
         rt.frame(DT);
         assert_eq!(rt.state.effect, visualizer::Effect::Aurora);
+        rt.click("fullscreen-spectrum");
+        rt.frame(DT);
+        assert_eq!(rt.state.effect, visualizer::Effect::Prism);
+        assert!(rt.take_full_screen_request().is_none());
+        assert!(rt.state.fullscreen.get() && rt.state.is_playing());
         rt.key(KeyEvent::from(Key::Text(" ".into())));
         rt.frame(DT);
         assert!(!rt.state.is_playing());

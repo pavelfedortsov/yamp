@@ -41,9 +41,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return display
             .key("fullscreen-spectrum")
             .w_full().h_full()
-            .role("button").label("Exit fullscreen (Esc)")
+            .role("button").label(format!("Visualization: {}. Next effect", s.effect.name()))
             .focusable(true)
-            .on_press(|s: &mut State, tx: &mut Tx| s.set_fullscreen(tx, false));
+            .on_press(|s: &mut State| s.cycle_effect(false));
     }
     s.remember_window_size(cx.window_size());
     // Leading space occupied by the native macOS traffic lights drawn inside our title strip
